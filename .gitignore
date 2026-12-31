@@ -1,0 +1,2 @@
+# Keep the old script (it contains the password) and PDFs out of GitHub
+__pycache__/

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Watermark · PDF Link Studio{% endblock %}
+{% block content %}
+<a class="back" href="{{ url_for('home') }}">← Back to home</a>
+<form class="card panel" method="post" enctype="multipart/form-data">
+  <h1>Watermark</h1>
+  <p class="muted">A faded text or logo is placed on every page of your document.</p>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <label for="document">1. Upload document</label>
+  <label class="drop">
+    <span>📤 Click or drag your PDF here</span>
+    <input id="document" name="document" type="file" accept=".pdf,application/pdf" required>
+  </label>
+  <label for="text">2. Watermark text</label>
+  <input id="text" name="text" type="text" maxlength="100" placeholder="Example: SPPU Engineering Updates" value="{{ text }}">
+  <label for="logo">Or upload a logo</label>
+  <label class="drop">
+    <span>🖼️ Click or drag your logo here</span>
+    <small>PNG or JPG</small>
+    <input id="logo" name="logo" type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg">
+  </label>
+  <div class="row">
+    <div><label for="first">3. From page</label>
+      <input id="first" name="first" type="number" min="1" step="1" placeholder="Blank = first page" value="{{ first }}"></div>
+    <div><label for="last">To page</label>
+      <input id="last" name="last" type="number" min="1" step="1" placeholder="Blank = last page" value="{{ last }}"></div>
+  </div>
+  <label for="transparency">4. Transparency: <output id="level">{{ transparency }}</output>%</label>
+  <input id="transparency" name="transparency" type="range" min="0" max="99" step="1" value="{{ transparency }}"
+         oninput="level.value = this.value">
+  <p class="muted note">Left is darker, right is lighter.</p>
+  <p class="muted note">Use text or logo, not both. Files can be up to {{ max_mb }} MB in total.</p>
+  <button type="submit">Create PDF</button>
+</form>
+{% endblock %}

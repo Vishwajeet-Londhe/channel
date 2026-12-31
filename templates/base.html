@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+<title>{% block title %}PDF Link Studio{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header>
+  <a class="brand" href="{{ url_for('home') }}"><img class="logo" src="{{ url_for('static', filename='favicon.png') }}" alt=""> PDF Link Studio</a>
+  <nav>
+    <a href="{{ url_for('home') }}" {% if request.endpoint == 'home' %}aria-current="page"{% endif %}>Home</a>
+    <a href="{{ url_for('about') }}" {% if request.endpoint == 'about' %}aria-current="page"{% endif %}>About</a>
+  </nav>
+</header>
+<main>{% block content %}{% endblock %}</main>
+<footer>&copy; 2026 TechMart. All rights reserved.</footer>
+<script>
+  for (const drop of document.querySelectorAll(".drop")) {
+    const input = drop.querySelector("input");
+    input.addEventListener("change", () => {
+      if (input.files.length) drop.querySelector("span").textContent = "✅ " + input.files[0].name;
+    });
+    for (const type of ["dragenter", "dragover"]) input.addEventListener(type, () => drop.classList.add("over"));
+    for (const type of ["dragleave", "drop"]) input.addEventListener(type, () => drop.classList.remove("over"));
+  }
+</script>
+</body>
+</html>
