@@ -7,6 +7,7 @@ import html
 import io
 import os
 import secrets
+from datetime import date
 from urllib.parse import urlparse
 
 import pymupdf
@@ -27,6 +28,11 @@ PROTECTION = dict(
     user_pw="",
     permissions=pymupdf.PDF_PERM_PRINT | pymupdf.PDF_PERM_COPY | pymupdf.PDF_PERM_ACCESSIBILITY,
 )
+
+
+@app.context_processor
+def current_year():
+    return {"year": date.today().year}
 
 
 def page_range(doc, first, last):
@@ -174,6 +180,12 @@ def show(error=None, link="", status=200):
 @app.get("/")
 def home():
     return render_template("home.html")
+
+
+@app.get("/sw.js")
+def service_worker():
+    # Served from the root so it can cover every page of the site.
+    return app.send_static_file("sw.js")
 
 
 @app.get("/about")
