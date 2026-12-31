@@ -34,4 +34,4 @@ gunicorn app:app
 
 ## Developer
 
-Vishwajeet Londhe 
+Vishwajeet Londhe
