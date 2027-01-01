@@ -32,6 +32,10 @@ button { width: 100%; margin-top: 26px; padding: 14px; font: inherit; font-weigh
 button:hover { filter: brightness(1.08); }
 .error { color: #b42318; background: #fdecea; padding: 12px; border-radius: 10px; margin: 16px 0 0; }
 .note { margin-top: 12px; font-size: .85rem; }
+.footer-option { display: flex; gap: 9px; align-items: flex-start; font-size: .95rem; margin: 16px 0 0; }
+.footer-option input { width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; accent-color: #6a5cff; }
+.word-copy { margin-top: 12px; background: #fff; color: #3044ab; border: 1px solid #a3b1ef; }
+.word-copy:hover { background: #f0f4ff; }
 .banner { display: block; width: 100%; height: auto; border-radius: 20px; margin-bottom: 30px;
   box-shadow: 0 14px 36px rgba(40, 50, 110, .14); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

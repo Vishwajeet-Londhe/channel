@@ -4,7 +4,7 @@
 <a class="back" href="{{ url_for('home') }}">← Back to home</a>
 <form class="card panel" method="post" enctype="multipart/form-data">
   <h1>Click Link Across All</h1>
-  <p class="muted">The pages you choose will open your link when clicked.</p>
+  <p class="muted">Tap anywhere on a selected page to open your link in a compatible PDF reader.</p>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   <label for="document">1. Upload document</label>
   <label class="drop">
@@ -14,6 +14,10 @@
   </label>
   <label for="link">2. Link</label>
   <input id="link" name="link" type="url" placeholder="https://..." value="{{ link }}" required>
+  <label class="footer-option">
+    <input name="show_url" type="checkbox" value="1" {% if show_url %}checked{% endif %}>
+    Show the address below each selected PDF page
+  </label>
   <div class="row">
     <div><label for="first">3. From page</label>
       <input id="first" name="first" type="number" min="1" step="1" placeholder="Blank = first page" value="{{ first }}"></div>
@@ -21,5 +25,7 @@
       <input id="last" name="last" type="number" min="1" step="1" placeholder="Blank = last page" value="{{ last }}"></div>
   </div>
   <button type="submit">Create PDF</button>
+  <button class="word-copy" type="submit" name="format" value="docx" aria-describedby="phone-tip">Create Word copy (.docx)</button>
+  <p id="phone-tip" class="muted note">If Word on your phone ignores PDF taps, try the Word copy. Each page becomes an image. Tap a selected page to follow its link.</p>
 </form>
 {% endblock %}

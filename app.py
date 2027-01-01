@@ -6,28 +6,17 @@ Run:  python app.py   then open http://127.0.0.1:5000
 import html
 import io
 import os
-import secrets
 from datetime import date
 from urllib.parse import urlparse
 
 import pymupdf
 from flask import Flask, render_template, request, send_file
+from werkzeug.urls import iri_to_uri
 
-# Password needed to edit the output. Set it in the OWNER_PASS environment variable.
-# Without it, a random one is used and nobody can unlock the output.
-OWNER_PASS = os.environ.get("OWNER_PASS") or secrets.token_urlsafe(24)
 MAX_MB = 50
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_MB * 1024 * 1024
-
-# Output settings that block editing but open without a password.
-PROTECTION = dict(
-    encryption=pymupdf.PDF_ENCRYPT_AES_256,
-    owner_pw=OWNER_PASS,
-    user_pw="",
-    permissions=pymupdf.PDF_PERM_PRINT | pymupdf.PDF_PERM_COPY | pymupdf.PDF_PERM_ACCESSIBILITY,
-)
 
 
 @app.context_processor
@@ -35,13 +24,18 @@ def current_year():
     return {"year": date.today().year}
 
 
-def page_range(doc, first, last):
-    """Return the chosen pages. Numbers start at 1; None means the start or end of the PDF."""
+def page_numbers(doc, first, last):
+    """Convert the form's inclusive page numbers to zero-based indices."""
     first = 1 if first is None else first
     last = doc.page_count if last is None else last
     if not 1 <= first <= last <= doc.page_count:
         raise ValueError(f"Choose pages from 1 to {doc.page_count}. 'From' cannot be after 'To'.")
-    return doc.pages(first - 1, last)
+    return range(first - 1, last)
+
+
+def page_range(doc, first, last):
+    numbers = page_numbers(doc, first, last)
+    return doc.pages(numbers.start, numbers.stop)
 
 
 def form_pages():
@@ -55,25 +49,92 @@ def form_pages():
         raise ValueError("Enter whole page numbers.") from None
 
 
-def add_link(pdf_bytes: bytes, url: str, first: int = None, last: int = None) -> bytes:
+def add_web_link(page, area, uri):
+    """Create a borderless URI annotation without changing links already in the PDF."""
+    existing = {xref for xref, _, _ in page.annot_xrefs()}
+    # insert_link interpolates the URI into PDF syntax. Set it separately so a
+    # parenthesis or a literal "/Link" in the address cannot corrupt the action.
+    page.insert_link({"kind": pymupdf.LINK_URI, "from": area, "uri": ""})
+    (xref,) = (
+        ref for ref, kind, _ in page.annot_xrefs()
+        if kind == pymupdf.PDF_ANNOT_LINK and ref not in existing
+    )
+    doc = page.parent
+    doc.xref_set_key(xref, "Type", "/Annot")
+    doc.xref_set_key(xref, "Border", "[0 0 0]")
+    address = pymupdf.get_pdf_str(uri)
+    doc.xref_set_key(xref, "A/URI", address)
+    doc.xref_set_key(xref, "Contents", address)
+
+
+def append_link_footer(page, uri):
+    """Add a tappable address and return the content area with page rotation off."""
+    body, rotation = page.rect, page.rotation
+    # Courier is fixed width. Keep the address on one line when possible.
+    available = body.width * 0.94
+    char_width = pymupdf.get_text_length("M", fontname="cour", fontsize=1)
+    columns = int(available / (9 * char_width))
+    if columns < 1:
+        raise ValueError("This page is too narrow to show the address.")
+    lines = [uri[i:i + columns] for i in range(0, len(uri), columns)]
+    size = min(14, available / (len(lines[0]) * char_width))
+    height = 16 + 1.35 * size * len(lines)
+    footer = pymupdf.Rect(0, body.height, body.width, body.height + height)
+
+    # Expand only the bottom edge in the displayed orientation. Set the boxes
+    # directly because set_mediabox would also reset the PDF's print boxes.
+    expanded = (body | footer) * page.derotation_matrix
+    page.set_rotation(0)
+    crop = expanded * ~page.transformation_matrix
+    doc = page.parent
+    for key, rect in (("MediaBox", page.mediabox | crop), ("CropBox", crop)):
+        doc.xref_set_key(page.xref, key, "[" + " ".join(f"{v:.6f}" for v in rect) + "]")
+    page.set_rotation(rotation)
+    unrotate = page.derotation_matrix
+    page.set_rotation(0)
+    strip = footer * unrotate
+    page.draw_rect(strip, color=None, fill=(0.94, 0.96, 1))
+    remaining = page.insert_textbox(
+        (footer + (0, 8, 0, 0)) * unrotate, lines, fontname="cour", fontsize=size,
+        color=(0.08, 0.24, 0.68), align=pymupdf.TEXT_ALIGN_CENTER, rotate=rotation,
+        lineheight=1.25,
+    )
+    if remaining < 0:
+        raise ValueError("The address does not fit. Try a shorter link or hide the address.")
+    add_web_link(page, strip, uri)
+    return body * unrotate
+
+
+def add_link(
+    pdf_bytes: bytes, url: str, first: int = None, last: int = None, *, show_url: bool = False,
+) -> bytes:
+    uri = iri_to_uri(url)
     with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
         if doc.needs_pass:
             raise ValueError("This PDF is password protected. Upload an unlocked copy.")
 
         for page in page_range(doc, first, last):
-            # Add the link with rotation off, so it covers rotated and cropped pages fully.
             rotation = page.rotation
-            page.set_rotation(0)
-            page.insert_link({"kind": pymupdf.LINK_URI, "from": page.rect, "uri": url})
+            # Use native PDF units for both text and links on scaled pages.
+            unit = None
+            if show_url:
+                unit_type, value = doc.xref_get_key(page.xref, "UserUnit")
+                if unit_type != "null":
+                    unit = value
+                    doc.xref_set_key(page.xref, "UserUnit", "1")
+                area = append_link_footer(page, uri)
+            else:
+                page.set_rotation(0)
+                area = page.rect
+            # Smaller link areas together cover the entire page.
+            for row in pymupdf.make_table(area, cols=3, rows=5):
+                for cell in row:
+                    add_web_link(page, cell, uri)
             page.set_rotation(rotation)
-            # Lock the links (page.annots() does not include them).
-            # Do not add the read-only flag: some phone viewers then ignore taps.
-            flags = pymupdf.PDF_ANNOT_IS_PRINT | pymupdf.PDF_ANNOT_IS_LOCKED
-            for xref, kind, _ in page.annot_xrefs():
-                if kind == pymupdf.PDF_ANNOT_LINK:
-                    doc.xref_set_key(xref, "F", str(flags))
+            if unit is not None:
+                doc.xref_set_key(page.xref, "UserUnit", unit)
 
-        return doc.tobytes(**PROTECTION)
+        return doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_NONE)
 
 
 def insert_pdf(main_bytes: bytes, extra_bytes: bytes, after_page: int) -> bytes:
@@ -86,10 +147,8 @@ def insert_pdf(main_bytes: bytes, extra_bytes: bytes, after_page: int) -> bytes:
         if not 0 <= after_page <= doc.page_count:
             raise ValueError(f"Page number must be from 0 to {doc.page_count} for this PDF.")
 
-        # Merging drops protection, so re-apply it if either file had it.
-        protected = doc.metadata["encryption"] or extra.metadata["encryption"]
         doc.insert_pdf(extra, start_at=after_page)
-        return doc.tobytes(garbage=3, deflate=True, **(PROTECTION if protected else {}))
+        return doc.tobytes(garbage=3, deflate=True, encryption=pymupdf.PDF_ENCRYPT_NONE)
 
 
 def fade_image(image: bytes, opacity: float) -> pymupdf.Pixmap:
@@ -129,8 +188,6 @@ def add_watermark(
         else:
             picture = fade_image(logo, 1 - transparency / 100)
 
-        # Saving drops protection, so re-apply it if the document had it.
-        protected = doc.metadata["encryption"]
         image_xref = 0
         for page in pages:
             # Work in the visible page, then draw with rotation off so that
@@ -152,7 +209,7 @@ def add_watermark(
                     rotate=rotation,
                 )
             page.set_rotation(rotation)
-        return doc.tobytes(garbage=3, deflate=True, **(PROTECTION if protected else {}))
+        return doc.tobytes(garbage=3, deflate=True, encryption=pymupdf.PDF_ENCRYPT_NONE)
 
 
 def download(data: bytes, filename: str):
@@ -172,6 +229,7 @@ def show(error=None, link="", status=200):
         "all_pages.html",
         error=error,
         link=link,
+        show_url=status != 413 and request.form.get("show_url") == "1",
         first=request.form.get("first", "") if status != 413 else "",
         last=request.form.get("last", "") if status != 413 else "",
         max_mb=MAX_MB,
@@ -206,8 +264,12 @@ def process():
 
     if not upload or not upload.filename:
         return show("Choose a PDF file.", link, 400)
-    parsed = urlparse(link)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    try:
+        parsed = urlparse(link)
+        valid = parsed.scheme in ("http", "https") and parsed.hostname
+    except ValueError:
+        valid = False
+    if not valid:
         return show("Enter a full link starting with http:// or https://", link, 400)
 
     data = upload.read()
@@ -215,7 +277,21 @@ def process():
         return show("That file is not a PDF.", link, 400)
 
     try:
-        result = add_link(data, link, *form_pages())
+        first, last = form_pages()
+        if request.form.get("format") == "docx":
+            from word_copy import word_copy
+
+            with pymupdf.open(stream=data, filetype="pdf") as doc:
+                if doc.needs_pass:
+                    raise ValueError("This PDF is password protected. Upload an unlocked copy.")
+                selected = page_numbers(doc, first, last)
+                output = word_copy(doc, selected, iri_to_uri(link), MAX_MB)
+            name = os.path.basename(upload.filename.replace("\\", "/"))
+            return send_file(
+                output, as_attachment=True, download_name=os.path.splitext(name)[0] + ".docx",
+                mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        result = add_link(data, link, first, last, show_url=request.form.get("show_url") == "1")
     except ValueError as e:
         return show(str(e), link, 400)
     except Exception:
