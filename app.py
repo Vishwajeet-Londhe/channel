@@ -61,16 +61,14 @@ def add_link(pdf_bytes: bytes, url: str, first: int = None, last: int = None) ->
             raise ValueError("This PDF is password protected. Upload an unlocked copy.")
 
         for page in page_range(doc, first, last):
-            # Link areas use unrotated coordinates, so undo any page rotation.
-            page.insert_link(
-                {"kind": pymupdf.LINK_URI, "from": page.rect * page.derotation_matrix, "uri": url}
-            )
+            # Add the link with rotation off, so it covers rotated and cropped pages fully.
+            rotation = page.rotation
+            page.set_rotation(0)
+            page.insert_link({"kind": pymupdf.LINK_URI, "from": page.rect, "uri": url})
+            page.set_rotation(rotation)
             # Lock the links (page.annots() does not include them).
-            flags = (
-                pymupdf.PDF_ANNOT_IS_PRINT
-                | pymupdf.PDF_ANNOT_IS_READ_ONLY
-                | pymupdf.PDF_ANNOT_IS_LOCKED
-            )
+            # Do not add the read-only flag: some phone viewers then ignore taps.
+            flags = pymupdf.PDF_ANNOT_IS_PRINT | pymupdf.PDF_ANNOT_IS_LOCKED
             for xref, kind, _ in page.annot_xrefs():
                 if kind == pymupdf.PDF_ANNOT_LINK:
                     doc.xref_set_key(xref, "F", str(flags))
@@ -135,22 +133,25 @@ def add_watermark(
         protected = doc.metadata["encryption"]
         image_xref = 0
         for page in pages:
-            # Work in the visible page, then undo any page rotation.
+            # Work in the visible page, then draw with rotation off so that
+            # rotated and cropped pages are placed correctly.
+            rotation = page.rotation
             width, height = page.rect.width, page.rect.height
+            edge = 0.1 if text else 0.25
+            area = page.rect + (width * edge, height * edge, -width * edge, -height * edge)
+            area = area * page.derotation_matrix
+            page.set_rotation(0)
             if text:
-                area = page.rect + (width * 0.1, height * 0.1, -width * 0.1, -height * 0.1)
-                page.show_pdf_page(
-                    area * page.derotation_matrix, stamp, 0, rotate=page.rotation + 45
-                )
+                page.show_pdf_page(area, stamp, 0, rotate=rotation + 45)
             else:
-                area = page.rect + (width * 0.25, height * 0.25, -width * 0.25, -height * 0.25)
                 # Reusing the xref stores the logo only once in the file.
                 image_xref = page.insert_image(
-                    area * page.derotation_matrix,
+                    area,
                     pixmap=None if image_xref else picture,
                     xref=image_xref,
-                    rotate=page.rotation,
+                    rotate=rotation,
                 )
+            page.set_rotation(rotation)
         return doc.tobytes(garbage=3, deflate=True, **(PROTECTION if protected else {}))
 
 
