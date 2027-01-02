@@ -1,7 +1,7 @@
 {
   "name": "PDF Link Studio",
   "short_name": "PDF Studio",
-  "description": "Add links and watermarks to PDFs, or insert one PDF inside another.",
+  "description": "Add links to and insert a PDF into multiple PDFs, watermark PDFs, and download batch results as ZIP files.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

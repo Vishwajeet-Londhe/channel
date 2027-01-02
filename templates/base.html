@@ -25,7 +25,12 @@
   for (const drop of document.querySelectorAll(".drop")) {
     const input = drop.querySelector("input");
     input.addEventListener("change", () => {
-      if (input.files.length) drop.querySelector("span").textContent = "✅ " + input.files[0].name;
+      if (input.files.length) {
+        const label = input.files.length > 1
+          ? `✅ ${input.files.length} PDFs selected`
+          : "✅ " + input.files[0].name;
+        drop.querySelector("span").textContent = label;
+      }
     });
     for (const type of ["dragenter", "dragover"]) input.addEventListener(type, () => drop.classList.add("over"));
     for (const type of ["dragleave", "drop"]) input.addEventListener(type, () => drop.classList.remove("over"));

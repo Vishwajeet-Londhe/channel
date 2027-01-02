@@ -4,13 +4,13 @@
 <a class="back" href="{{ url_for('home') }}">← Back to home</a>
 <form class="card panel" method="post" enctype="multipart/form-data">
   <h1>Click Link Across All</h1>
-  <p class="muted">Tap anywhere on a selected page to open your link in a compatible PDF reader.</p>
+  <p class="muted">Select one or more PDFs. Tap anywhere on a selected page to open your link in a compatible PDF reader. Multiple results download as a ZIP.</p>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-  <label for="document">1. Upload document</label>
+  <label for="document">1. Select PDF files</label>
   <label class="drop">
-    <span>📤 Click or drag your PDF here</span>
-    <small>PDF only, up to {{ max_mb }} MB</small>
-    <input id="document" name="document" type="file" accept=".pdf,application/pdf" required>
+    <span>📤 Click or drag your PDFs here</span>
+    <small>Select multiple PDFs, up to {{ max_mb }} MB total</small>
+    <input id="document" name="document" type="file" accept=".pdf,application/pdf" multiple required>
   </label>
   <label for="link">2. Link</label>
   <input id="link" name="link" type="url" placeholder="https://..." value="{{ link }}" required>
@@ -24,8 +24,8 @@
     <div><label for="last">To page</label>
       <input id="last" name="last" type="number" min="1" step="1" placeholder="Blank = last page" value="{{ last }}"></div>
   </div>
-  <button type="submit">Create PDF</button>
-  <button class="word-copy" type="submit" name="format" value="docx" aria-describedby="phone-tip">Create Word copy (.docx)</button>
+  <button type="submit">Create PDF (ZIP for multiple)</button>
+  <button class="word-copy" type="submit" name="format" value="docx" aria-describedby="phone-tip">Create Word copy (.docx, ZIP for multiple)</button>
   <p id="phone-tip" class="muted note">If Word on your phone ignores PDF taps, try the Word copy. Each page becomes an image. Tap a selected page to follow its link.</p>
 </form>
 {% endblock %}

@@ -4,21 +4,21 @@
 <a class="back" href="{{ url_for('home') }}">← Back to home</a>
 <form class="card panel" method="post" enctype="multipart/form-data">
   <h1>PDF at Specific Page</h1>
-  <p class="muted">Insert one PDF inside another, after the page you choose.</p>
+  <p class="muted">Insert one PDF into each selected main PDF, after the page you choose. Multiple results download as a ZIP.</p>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-  <label for="document">1. Upload main PDF</label>
+  <label for="document">1. Select main PDF file(s)</label>
   <label class="drop">
-    <span>📤 Click or drag your main PDF here</span>
-    <input id="document" name="document" type="file" accept=".pdf,application/pdf" required>
+    <span>📤 Click or drag your main PDFs here</span>
+    <small>Select multiple PDFs, up to {{ max_mb }} MB total with the PDF to insert</small>
+    <input id="document" name="document" type="file" accept=".pdf,application/pdf" multiple required>
   </label>
   <label for="page">2. Insert after page number</label>
   <input id="page" name="page" type="number" min="0" step="1" placeholder="Example: 2 (0 = at the start)" value="{{ page }}" required>
   <label for="insert">3. Upload PDF to insert</label>
   <label class="drop">
-    <span>📎 Click or drag the second PDF here</span>
+    <span>📎 Click or drag the PDF to insert here</span>
     <input id="insert" name="insert" type="file" accept=".pdf,application/pdf" required>
   </label>
-  <p class="muted note">Both files together can be up to {{ max_mb }} MB.</p>
-  <button type="submit">Create PDF</button>
+  <button type="submit">Create PDF (ZIP for multiple)</button>
 </form>
 {% endblock %}

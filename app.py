@@ -8,6 +8,7 @@ import io
 import os
 from datetime import date
 from urllib.parse import urlparse
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pymupdf
 from flask import Flask, render_template, request, send_file
@@ -220,6 +221,25 @@ def download(data: bytes, filename: str):
     )
 
 
+def download_zip(results, filename):
+    archive = io.BytesIO()
+    used_names = set()
+    with ZipFile(archive, "w", ZIP_DEFLATED) as zipped:
+        for name, result in results:
+            base, extension = os.path.splitext(name)
+            archive_name = name
+            suffix = 2
+            while archive_name.casefold() in used_names:
+                archive_name = f"{base} ({suffix}){extension}"
+                suffix += 1
+            used_names.add(archive_name.casefold())
+            zipped.writestr(archive_name, result)
+    archive.seek(0)
+    return send_file(
+        archive, mimetype="application/zip", as_attachment=True, download_name=filename
+    )
+
+
 def show_insert(error=None, page="", status=200):
     return render_template("insert_page.html", error=error, page=page, max_mb=MAX_MB), status
 
@@ -259,11 +279,14 @@ def all_pages():
 
 @app.post("/all-pages")
 def process():
-    upload = request.files.get("document")
+    uploads = [
+        upload for upload in request.files.getlist("document")
+        if upload and upload.filename
+    ]
     link = request.form.get("link", "").strip()
 
-    if not upload or not upload.filename:
-        return show("Choose a PDF file.", link, 400)
+    if not uploads:
+        return show("Choose at least one PDF file.", link, 400)
     try:
         parsed = urlparse(link)
         valid = parsed.scheme in ("http", "https") and parsed.hostname
@@ -272,33 +295,48 @@ def process():
     if not valid:
         return show("Enter a full link starting with http:// or https://", link, 400)
 
-    data = upload.read()
-    if not data.startswith(b"%PDF"):
-        return show("That file is not a PDF.", link, 400)
+    documents = [(upload, upload.read()) for upload in uploads]
+    if any(not data.startswith(b"%PDF") for _, data in documents):
+        return show("Every selected file must be a PDF.", link, 400)
 
     try:
         first, last = form_pages()
-        if request.form.get("format") == "docx":
+        make_docx = request.form.get("format") == "docx"
+        results = []
+        if make_docx:
             from word_copy import word_copy
 
-            with pymupdf.open(stream=data, filetype="pdf") as doc:
-                if doc.needs_pass:
-                    raise ValueError("This PDF is password protected. Upload an unlocked copy.")
-                selected = page_numbers(doc, first, last)
-                output = word_copy(doc, selected, iri_to_uri(link), MAX_MB)
-            name = os.path.basename(upload.filename.replace("\\", "/"))
-            return send_file(
-                output, as_attachment=True, download_name=os.path.splitext(name)[0] + ".docx",
-                mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            )
-        result = add_link(data, link, first, last, show_url=request.form.get("show_url") == "1")
+            for upload, data in documents:
+                with pymupdf.open(stream=data, filetype="pdf") as doc:
+                    if doc.needs_pass:
+                        raise ValueError("A PDF is password protected. Upload unlocked copies.")
+                    selected = page_numbers(doc, first, last)
+                    result = word_copy(doc, selected, iri_to_uri(link), MAX_MB)
+                name = os.path.basename(upload.filename.replace("\\", "/"))
+                results.append((os.path.splitext(name)[0] + ".docx", result))
+        else:
+            for upload, data in documents:
+                result = add_link(
+                    data, link, first, last, show_url=request.form.get("show_url") == "1"
+                )
+                name = os.path.basename(upload.filename.replace("\\", "/"))
+                results.append((name, result))
     except ValueError as e:
         return show(str(e), link, 400)
     except Exception:
         app.logger.exception("PDF processing failed")
-        return show("Could not process this PDF. It may be damaged.", link, 400)
+        return show("Could not process the selected PDFs. One may be damaged.", link, 400)
 
-    return download(result, upload.filename)
+    if len(results) == 1:
+        name, result = results[0]
+        if make_docx:
+            return send_file(
+                result, as_attachment=True, download_name=name,
+                mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        return download(result, name)
+
+    return download_zip(results, "linked_documents.zip")
 
 
 @app.get("/specific-page")
@@ -308,30 +346,45 @@ def insert_page():
 
 @app.post("/specific-page")
 def process_insert():
-    main = request.files.get("document")
+    mains = [
+        upload for upload in request.files.getlist("document")
+        if upload and upload.filename
+    ]
     extra = request.files.get("insert")
     page = request.form.get("page", "").strip()
 
-    if not main or not main.filename or not extra or not extra.filename:
-        return show_insert("Choose both PDF files.", page, 400)
+    if not mains or not extra or not extra.filename:
+        return show_insert("Choose at least one main PDF and the PDF to insert.", page, 400)
     try:
         after_page = int(page)
     except ValueError:
         return show_insert("Enter a whole page number.", page, 400)
 
-    main_data, extra_data = main.read(), extra.read()
-    if not (main_data.startswith(b"%PDF") and extra_data.startswith(b"%PDF")):
-        return show_insert("Both files must be PDFs.", page, 400)
+    documents = [(upload, upload.read()) for upload in mains]
+    extra_data = extra.read()
+    if not extra_data.startswith(b"%PDF") or any(
+        not data.startswith(b"%PDF") for _, data in documents
+    ):
+        return show_insert("Every selected file must be a PDF.", page, 400)
 
     try:
-        result = insert_pdf(main_data, extra_data, after_page)
+        results = [
+            (
+                os.path.basename(upload.filename.replace("\\", "/")),
+                insert_pdf(data, extra_data, after_page),
+            )
+            for upload, data in documents
+        ]
     except ValueError as e:
         return show_insert(str(e), page, 400)
     except Exception:
         app.logger.exception("PDF insert failed")
-        return show_insert("Could not process these PDFs. One may be damaged.", page, 400)
+        return show_insert("Could not process the selected PDFs. One may be damaged.", page, 400)
 
-    return download(result, main.filename)
+    if len(results) == 1:
+        name, result = results[0]
+        return download(result, name)
+    return download_zip(results, "inserted_pdfs.zip")
 
 
 def show_watermark(error=None, text="", status=200):
