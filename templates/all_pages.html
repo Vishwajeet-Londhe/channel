@@ -3,6 +3,7 @@
 {% block content %}
 <a class="back" href="{{ url_for('home') }}">← Back to home</a>
 <form class="card panel" method="post" enctype="multipart/form-data">
+  <img class="art" src="{{ url_for('static', filename='link.svg') }}" alt="">
   <h1>Click Link Across All</h1>
   <p class="muted">Select one or more PDFs. Tap anywhere on a selected page to open your link in a compatible PDF reader. Multiple results download as a ZIP.</p>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
@@ -24,8 +25,6 @@
     <div><label for="last">To page</label>
       <input id="last" name="last" type="number" min="1" step="1" placeholder="Blank = last page" value="{{ last }}"></div>
   </div>
-  <button type="submit">Create PDF (ZIP for multiple)</button>
-  <button class="word-copy" type="submit" name="format" value="docx" aria-describedby="phone-tip">Create Word copy (.docx, ZIP for multiple)</button>
-  <p id="phone-tip" class="muted note">If Word on your phone ignores PDF taps, try the Word copy. Each page becomes an image. Tap a selected page to follow its link.</p>
+  <button type="submit" data-download>Download</button>
 </form>
 {% endblock %}

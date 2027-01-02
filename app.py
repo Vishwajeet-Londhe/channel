@@ -152,6 +152,17 @@ def insert_pdf(main_bytes: bytes, extra_bytes: bytes, after_page: int) -> bytes:
         return doc.tobytes(garbage=3, deflate=True, encryption=pymupdf.PDF_ENCRYPT_NONE)
 
 
+def merge_pdfs(documents) -> bytes:
+    """Return all the PDFs joined into one, in the order given."""
+    with pymupdf.open() as merged:
+        for data in documents:
+            with pymupdf.open(stream=data, filetype="pdf") as doc:
+                if doc.needs_pass:
+                    raise ValueError("A PDF is password protected. Upload unlocked copies.")
+                merged.insert_pdf(doc)
+        return merged.tobytes(garbage=3, deflate=True)
+
+
 def fade_image(image: bytes, opacity: float) -> pymupdf.Pixmap:
     """Return the image as a see-through picture, keeping its own transparent parts."""
     pix = pymupdf.Pixmap(image)
@@ -241,7 +252,13 @@ def download_zip(results, filename):
 
 
 def show_insert(error=None, page="", status=200):
-    return render_template("insert_page.html", error=error, page=page, max_mb=MAX_MB), status
+    return render_template(
+        "insert_page.html",
+        error=error,
+        page=page,
+        merge=status != 413 and request.form.get("merge") == "1",
+        max_mb=MAX_MB,
+    ), status
 
 
 def show(error=None, link="", status=200):
@@ -301,26 +318,13 @@ def process():
 
     try:
         first, last = form_pages()
-        make_docx = request.form.get("format") == "docx"
         results = []
-        if make_docx:
-            from word_copy import word_copy
-
-            for upload, data in documents:
-                with pymupdf.open(stream=data, filetype="pdf") as doc:
-                    if doc.needs_pass:
-                        raise ValueError("A PDF is password protected. Upload unlocked copies.")
-                    selected = page_numbers(doc, first, last)
-                    result = word_copy(doc, selected, iri_to_uri(link), MAX_MB)
-                name = os.path.basename(upload.filename.replace("\\", "/"))
-                results.append((os.path.splitext(name)[0] + ".docx", result))
-        else:
-            for upload, data in documents:
-                result = add_link(
-                    data, link, first, last, show_url=request.form.get("show_url") == "1"
-                )
-                name = os.path.basename(upload.filename.replace("\\", "/"))
-                results.append((name, result))
+        for upload, data in documents:
+            result = add_link(
+                data, link, first, last, show_url=request.form.get("show_url") == "1"
+            )
+            name = os.path.basename(upload.filename.replace("\\", "/"))
+            results.append((name, result))
     except ValueError as e:
         return show(str(e), link, 400)
     except Exception:
@@ -329,11 +333,6 @@ def process():
 
     if len(results) == 1:
         name, result = results[0]
-        if make_docx:
-            return send_file(
-                result, as_attachment=True, download_name=name,
-                mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            )
         return download(result, name)
 
     return download_zip(results, "linked_documents.zip")
@@ -367,14 +366,21 @@ def process_insert():
     ):
         return show_insert("Every selected file must be a PDF.", page, 400)
 
+    merge = request.form.get("merge") == "1" and len(documents) > 1
     try:
-        results = [
-            (
-                os.path.basename(upload.filename.replace("\\", "/")),
-                insert_pdf(data, extra_data, after_page),
-            )
-            for upload, data in documents
-        ]
+        if merge:
+            # The extra PDF goes into the first file only, then the rest follow it.
+            first_file = insert_pdf(documents[0][1], extra_data, after_page)
+            merged = merge_pdfs([first_file] + [data for _, data in documents[1:]])
+            results = [("merged.pdf", merged)]
+        else:
+            results = [
+                (
+                    os.path.basename(upload.filename.replace("\\", "/")),
+                    insert_pdf(data, extra_data, after_page),
+                )
+                for upload, data in documents
+            ]
     except ValueError as e:
         return show_insert(str(e), page, 400)
     except Exception:
@@ -392,6 +398,7 @@ def show_watermark(error=None, text="", status=200):
         "watermark.html",
         error=error,
         text=text,
+        merge=status != 413 and request.form.get("merge") == "1",
         first=request.form.get("first", "") if status != 413 else "",
         last=request.form.get("last", "") if status != 413 else "",
         transparency=request.form.get("transparency", "70") if status != 413 else "70",
@@ -406,12 +413,15 @@ def watermark():
 
 @app.post("/watermark")
 def process_watermark():
-    main = request.files.get("document")
+    mains = [
+        upload for upload in request.files.getlist("document")
+        if upload and upload.filename
+    ]
     logo = request.files.get("logo")
     text = request.form.get("text", "").strip()
 
-    if not main or not main.filename:
-        return show_watermark("Choose a PDF file.", text, 400)
+    if not mains:
+        return show_watermark("Choose at least one PDF file.", text, 400)
     has_logo = bool(logo and logo.filename)
     if bool(text) == has_logo:
         return show_watermark("Type a watermark text or choose a logo (only one).", text, 400)
@@ -427,22 +437,33 @@ def process_watermark():
     if not 0 <= transparency <= 99:
         return show_watermark("Transparency must be from 0 to 99.", text, 400)
 
-    data = main.read()
-    if not data.startswith(b"%PDF"):
-        return show_watermark("That file is not a PDF.", text, 400)
+    documents = [(upload, upload.read()) for upload in mains]
+    if any(not data.startswith(b"%PDF") for _, data in documents):
+        return show_watermark("Every selected file must be a PDF.", text, 400)
     logo_data = logo.read() if has_logo else b""
     if has_logo and not logo_data.startswith((b"\x89PNG", b"\xff\xd8\xff")):
         return show_watermark("The logo must be a PNG or JPG image.", text, 400)
 
     try:
-        result = add_watermark(data, text, logo_data, first, last, transparency)
+        results = [
+            (
+                os.path.basename(upload.filename.replace("\\", "/")),
+                add_watermark(data, text, logo_data, first, last, transparency),
+            )
+            for upload, data in documents
+        ]
     except ValueError as e:
         return show_watermark(str(e), text, 400)
     except Exception:
         app.logger.exception("PDF watermark failed")
         return show_watermark("Could not process these files. One may be damaged.", text, 400)
 
-    return download(result, main.filename)
+    if len(results) == 1:
+        name, result = results[0]
+        return download(result, name)
+    if request.form.get("merge") == "1":
+        return download(merge_pdfs([result for _, result in results]), "merged.pdf")
+    return download_zip(results, "watermarked_pdfs.zip")
 
 
 @app.errorhandler(413)

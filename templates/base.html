@@ -16,6 +16,7 @@
   <nav>
     <a href="{{ url_for('home') }}" {% if request.endpoint == 'home' %}aria-current="page"{% endif %}>Home</a>
     <a href="{{ url_for('about') }}" {% if request.endpoint == 'about' %}aria-current="page"{% endif %}>About</a>
+    <a href="https://whatsapp.com/channel/0029ValjFriICVfpcV9HFc3b" target="_blank" rel="noopener noreferrer">Channel</a>
   </nav>
 </header>
 <main>{% block content %}{% endblock %}</main>
@@ -24,13 +25,57 @@
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
   for (const drop of document.querySelectorAll(".drop")) {
     const input = drop.querySelector("input");
+    const list = document.createElement("ul");
+    list.className = "files";
+    drop.after(list);
+    let files = [];
+    // Only the main document box changes the button and the merge option.
+    const main = input.id === "document";
+    const button = main && input.form.querySelector("[data-download]");
+    const option = main && input.form.querySelector("[data-merge]");
+    const merge = option && option.querySelector("input");
+    const update = () => {
+      if (option) option.hidden = files.length < 2;
+      const zip = files.length > 1 && !(merge && merge.checked);
+      if (button) button.textContent = zip ? "Download ZIP" : "Download";
+    };
+    if (merge) merge.addEventListener("change", update);
+
+    const show = () => {
+      // The form sends what the input holds, so keep it the same as the list.
+      const transfer = new DataTransfer();
+      for (const file of files) transfer.items.add(file);
+      input.files = transfer.files;
+
+      list.replaceChildren(...files.map((file, index) => {
+        const item = document.createElement("li");
+        const name = document.createElement("span");
+        name.textContent = file.name;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", `Remove ${file.name}`);
+        remove.addEventListener("click", () => {
+          files.splice(index, 1);
+          show();
+        });
+        item.append(name, remove);
+        return item;
+      }));
+      update();
+    };
+
     input.addEventListener("change", () => {
-      if (input.files.length) {
-        const label = input.files.length > 1
-          ? `✅ ${input.files.length} PDFs selected`
-          : "✅ " + input.files[0].name;
-        drop.querySelector("span").textContent = label;
+      const picked = [...input.files];
+      if (!input.multiple) {
+        if (picked.length) files = picked;
+      } else {
+        // Choosing again adds to the list instead of replacing it.
+        const key = (file) => `${file.name}|${file.size}|${file.lastModified}`;
+        const have = new Set(files.map(key));
+        files.push(...picked.filter((file) => !have.has(key(file))));
       }
+      show();
     });
     for (const type of ["dragenter", "dragover"]) input.addEventListener(type, () => drop.classList.add("over"));
     for (const type of ["dragleave", "drop"]) input.addEventListener(type, () => drop.classList.remove("over"));

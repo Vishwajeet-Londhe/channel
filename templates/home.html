@@ -2,21 +2,22 @@
 {% block content %}
 <h1 class="sr-only">PDF Link Studio: add links to your PDF in seconds</h1>
 <img class="banner" src="{{ url_for('static', filename='banner.png') }}" alt="PDF Link Studio. Add links to your PDF in seconds.">
+<h2 class="section">Choose a tool</h2>
 <div class="cards">
   <a class="card" href="{{ url_for('all_pages') }}">
-    <div class="icon">🖱️</div>
+    <img class="art" src="{{ url_for('static', filename='link.svg') }}" alt="">
     <h2>Click Link Across All</h2>
     <p class="muted">A click anywhere on any page opens your link.</p>
     <span class="go">Get started →</span>
   </a>
   <a class="card" href="{{ url_for('insert_page') }}">
-    <div class="icon">📄</div>
+    <img class="art" src="{{ url_for('static', filename='insert.svg') }}" alt="">
     <h2>PDF at Specific Page</h2>
     <p class="muted">Insert another PDF after any page of your document.</p>
     <span class="go">Get started →</span>
   </a>
   <a class="card" href="{{ url_for('watermark') }}">
-    <div class="icon">💧</div>
+    <img class="art" src="{{ url_for('static', filename='watermark.svg') }}" alt="">
     <h2>Watermark</h2>
     <p class="muted">Put your text or logo on every page of your document.</p>
     <span class="go">Get started →</span>
