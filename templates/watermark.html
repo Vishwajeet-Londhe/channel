@@ -3,13 +3,19 @@
 {% block content %}
 <a class="back" href="{{ url_for('home') }}">← Back to home</a>
 <form class="card panel" method="post" enctype="multipart/form-data">
+  <img class="art" src="{{ url_for('static', filename='watermark.svg') }}" alt="">
   <h1>Watermark</h1>
-  <p class="muted">A faded text or logo is placed on every page of your document.</p>
+  <p class="muted">A faded text or logo is placed on every page of each selected PDF. Multiple results download as a ZIP, or merge them into one PDF.</p>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-  <label for="document">1. Upload document</label>
+  <label for="document">1. Select PDF files</label>
   <label class="drop">
-    <span>📤 Click or drag your PDF here</span>
-    <input id="document" name="document" type="file" accept=".pdf,application/pdf" required>
+    <span>📤 Click or drag your PDFs here</span>
+    <input id="document" name="document" type="file" accept=".pdf,application/pdf" multiple required>
+  </label>
+  <label class="footer-option merge-option" data-merge {% if not merge %}hidden{% endif %}>
+    <input name="merge" type="checkbox" value="1" {% if merge %}checked{% endif %}>
+    <span>Merge all into one PDF</span>
+    <img class="merge-art" src="{{ url_for('static', filename='merge.svg') }}" alt="">
   </label>
   <label for="text">2. Watermark text</label>
   <input id="text" name="text" type="text" maxlength="100" placeholder="Example: SPPU Engineering Updates" value="{{ text }}">
@@ -30,6 +36,6 @@
          oninput="level.value = this.value">
   <p class="muted note">Left is darker, right is lighter.</p>
   <p class="muted note">Use text or logo, not both. Files can be up to {{ max_mb }} MB in total.</p>
-  <button type="submit">Create PDF</button>
+  <button type="submit" data-download>Download</button>
 </form>
 {% endblock %}
